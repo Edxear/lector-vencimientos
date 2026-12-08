@@ -11,10 +11,8 @@ import { appVersion, buildDate } from '../lib/buildInfo'
 import ChangeEmail from './ChangeEmail'
 import DeleteAccount from './DeleteAccount'
 import { isSessionLockEnabled, setSessionLockEnabled, SESSION_LOCK_EVENT } from '../lib/sessionLock'
-import { openInventoryPdfPrint } from '../lib/pdf'
 import {
   NOTIFY_OPTIONS,
-  CATEGORIES,
   DATE_ORDER_OPTIONS,
   APP_CONTEXTS,
   getDefaultNotifyDays,
@@ -27,9 +25,6 @@ import {
   clearGeofenceForUseCase,
   hydrateUserSettingsFromSupabase,
   syncUserSettingsToSupabase,
-  getCustomCategories,
-  addCustomCategory,
-  removeCustomCategory,
 } from '../lib/settings'
 
 const STATE_TEXT = {
@@ -53,9 +48,6 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
   const [excelBusy, setExcelBusy] = useState(false)
   const [alarmSound, setAlarmSoundState] = useState(getAlarmSound())
   const [showTechMetrics, setShowTechMetrics] = useState(() => shouldShowTechnicalMetrics())
-  const [customCategories, setCustomCategories] = useState(() => getCustomCategories())
-  const [newCategory, setNewCategory] = useState('')
-  const [catError, setCatError] = useState('')
   const [versionTaps, setVersionTaps] = useState(0)
   const metricEvents = useLiveQuery(
     () => showTechMetrics ? db.events.where('type').anyOf('add_flow_start', 'add_flow_end').toArray() : [],
@@ -93,24 +85,6 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
       .then((p) => setGeoState(p?.state || 'unknown'))
       .catch(() => setGeoState('unknown'))
   }, [])
-
-  function handleAddCategory(e) {
-    e.preventDefault()
-    setCatError('')
-    try {
-      addCustomCategory(newCategory)
-      setCustomCategories(getCustomCategories())
-      setNewCategory('')
-    } catch (error) {
-      setCatError(error.message || 'No se pudo agregar la categoría.')
-    }
-  }
-
-  function handleRemoveCategory(cat) {
-    setCatError('')
-    removeCustomCategory(cat)
-    setCustomCategories(getCustomCategories())
-  }
 
   async function toggle() {
     setErr('')
@@ -226,24 +200,6 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
     } catch (error) {
       console.error('Error al exportar Excel:', error)
       setExcelStatus('No se pudo exportar el Excel.')
-    } finally {
-      setExcelBusy(false)
-    }
-  }
-
-  async function exportPdf() {
-    setExcelBusy(true)
-    setExcelStatus('')
-    try {
-      const [products, items] = await db.transaction('r', db.products, db.items, async () => [
-        await db.products.toArray(),
-        await db.items.toArray(),
-      ])
-      openInventoryPdfPrint(products, items)
-      setExcelStatus('Vista de impresión / PDF lista.')
-    } catch (error) {
-      console.error('Error al exportar PDF:', error)
-      setExcelStatus(error.message || 'No se pudo generar el PDF.')
     } finally {
       setExcelBusy(false)
     }
@@ -440,39 +396,6 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
         </label>
         <p className="hint">Se usa para decidir cuando una fecha como 03/04/27 puede leerse de más de una forma. Siempre podrás elegir otra lectura antes de guardar.</p>
       </div>
-
-      <div className="card">
-        <h3>Categorías de productos</h3>
-        <p className="hint">Categorías base: {CATEGORIES.join(', ')}.</p>
-        <form className="btn-row" onSubmit={handleAddCategory}>
-          <input
-            value={newCategory}
-            placeholder="Nueva categoría (ej: Panadería, Fiambres…)"
-            maxLength={40}
-            onChange={(e) => setNewCategory(e.target.value)}
-          />
-          <button type="submit" className="btn primary small" disabled={!newCategory.trim()}>
-            Agregar
-          </button>
-        </form>
-        {catError && <p className="hint warn" role="alert">{catError}</p>}
-        {customCategories.length > 0 && (
-          <div className="chips" role="group" aria-label="Categorías personalizadas">
-            {customCategories.map((cat) => (
-              <button
-                type="button"
-                key={cat}
-                className="chip on"
-                title={`Eliminar ${cat}`}
-                onClick={() => handleRemoveCategory(cat)}
-              >
-                {cat} ✕
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
       {showTechMetrics && (
         <div className="card">
           <h3>Medición local del alta</h3>
@@ -497,7 +420,6 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
         {err && <p className="msg" role="alert">{err}</p>}
         <button className="btn" onClick={exportJson}>Exportar datos (JSON)</button>
         <button className="btn" disabled={excelBusy} onClick={exportExcel}>Exportar inventario (Excel)</button>
-        <button type="button" className="btn" disabled={excelBusy} onClick={exportPdf}>Exportar inventario (PDF)</button>
         <label>
           Importar inventario (Excel)
           <input type="file" accept=".xlsx" disabled={excelBusy} onChange={importExcel} />

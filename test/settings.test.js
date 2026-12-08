@@ -54,3 +54,13 @@ test('una geocerca comercial sin coordenadas no se considera guardada', async ()
   await settings.hydrateUserSettingsFromSupabase()
   assert.equal(settings.getGeofenceForUseCase().saved, false)
 })
+
+test('mantiene la detección automática y elimina categorías antiguas al cerrar sesión', () => {
+  const { values } = setup(null)
+  assert.equal(settings.getDateOrder(), 'AUTO')
+  settings.setDateOrder('AUTO')
+  assert.equal(values.get('lv-date-order'), 'AUTO')
+  values.set('lv-custom-categories', '["Ejemplo"]')
+  settings.clearLocalSettings()
+  assert.equal(values.has('lv-custom-categories'), false)
+})

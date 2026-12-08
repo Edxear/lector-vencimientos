@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { CATEGORIES, getAllCategories } from '../lib/settings'
+import { CATEGORIES } from '../lib/settings'
 import PhotoField from './PhotoField'
 
 // Datos propios del producto (comunes a todos sus lotes)
 export default function ProductFields({ value, onChange }) {
-  const allCategories = getAllCategories()
-  const isCustomInitial = Boolean(value.category && !allCategories.includes(value.category))
+  const isCustomInitial = Boolean(value.category && !CATEGORIES.includes(value.category))
   const [customMode, setCustomMode] = useState(isCustomInitial)
   const set = (k, v) => onChange({ ...value, [k]: v })
 
@@ -47,7 +46,7 @@ export default function ProductFields({ value, onChange }) {
           onChange={(e) => handleSelectCategory(e.target.value)}
         >
           <option value="">Seleccionar categoría…</option>
-          {allCategories.map((c) => (
+          {CATEGORIES.map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
           <option value="__custom">+ Otra categoría…</option>
@@ -67,7 +66,7 @@ export default function ProductFields({ value, onChange }) {
       )}
 
       <div className="chips" role="group" aria-label="Categorías rápidas">
-        {allCategories.map((c) => (
+        {CATEGORIES.map((c) => (
           <button
             type="button"
             key={c}
