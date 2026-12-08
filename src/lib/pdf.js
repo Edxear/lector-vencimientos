@@ -126,10 +126,12 @@ export function buildInventoryPdfHtml(products, items, { generatedAt = new Date(
 
 export function openInventoryPdfPrint(products, items) {
   const html = buildInventoryPdfHtml(products, items)
-  const popup = window.open('', '_blank', 'noopener,noreferrer')
+  // 'noopener' haría que window.open devuelva null; se corta el vínculo manualmente.
+  const popup = window.open('', '_blank')
   if (!popup) {
     throw new Error('El navegador bloqueó la ventana emergente. Habilitá las ventanas emergentes para exportar el PDF.')
   }
+  popup.opener = null
   popup.document.open()
   popup.document.write(html)
   popup.document.close()
