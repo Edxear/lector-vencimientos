@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, updateItem } from '../lib/db'
-import { getMonthlyReuseSavings, getWasteAnalytics, getMonthlyWasteTrends, wasteTrendsCsv, formatWasteCurrency, REUSE_LABELS, buildReusePatch, buildWastePatch } from '../lib/waste'
+import { getMonthlyReuseSavings, getWasteAnalytics, getMonthlyWasteTrends, wasteTrendsCsv, formatWasteCurrency, REUSE_LABELS, buildReusePatch, buildWastePatch, buildUndoWastePatch, buildUndoReusePatch } from '../lib/waste'
 import EmptyState from '../components/EmptyState' // Importamos el componente
 
 const compactCurrency = new Intl.NumberFormat('es-AR', {
@@ -17,6 +17,7 @@ const areaIcon = (area) => /frío|heladera|congelad/i.test(area)
 
 export default function WasteAnalytics() {
   const [error, setError] = useState('')
+  const [lastAction, setLastAction] = useState(null)
   const [reuseOptionsId, setReuseOptionsId] = useState(null)
   const [editingCostId, setEditingCostId] = useState(null)
   const [costDraft, setCostDraft] = useState('')
@@ -70,10 +71,23 @@ export default function WasteAnalytics() {
     () => updateItem(item.id, buildWastePatch()),
     'No se pudo pasar el lote a pérdida.',
   )
-  const undoLoss = (item) => run(
-    () => updateItem(item.id, { wastedAt: null, keepActive: true }),
-    'No se pudo devolver el producto al inventario.',
-  )
+  const undoLoss = (item) => run(async () => {
+    const previousState = { wastedAt: item.wastedAt, reusedAt: item.reusedAt, reuseLabel: item.reuseLabel || '', keepActive: !!item.keepActive }
+    await updateItem(item.id, buildUndoWastePatch())
+    setLastAction({
+      message: `«${item.product?.name || item.ean}» volvió al inventario.`,
+      revert: () => updateItem(item.id, previousState),
+    })
+  }, 'No se pudo devolver el producto al inventario.')
+
+  const undoReuse = (item) => run(async () => {
+    const previousState = { wastedAt: item.wastedAt, reusedAt: item.reusedAt, reuseLabel: item.reuseLabel || '', keepActive: !!item.keepActive }
+    await updateItem(item.id, buildUndoReusePatch())
+    setLastAction({
+      message: `Se deshizo el aprovechamiento de «${item.product?.name || item.ean}».`,
+      revert: () => updateItem(item.id, previousState),
+    })
+  }, 'No se pudo devolver el producto al inventario.')
   const saveCost = async (item) => {
     const value = Number(costDraft)
     if (!costDraft.trim() || !Number.isFinite(value) || value < 0) {
@@ -189,6 +203,25 @@ export default function WasteAnalytics() {
         <h3>Historial de pérdidas</h3>
         <p className="hint">Los lotes vencidos se registran automáticamente. Si fue un error, podés deshacerlo.</p>
         {error && <p className="hint warn" role="alert">{error}</p>}
+        {lastAction && (
+          <div className="sync-banner" role="status" style={{ borderRadius: '10px', background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0' }}>
+            <span>{lastAction.message}</span>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn small"
+                onClick={async () => {
+                  const fn = lastAction.revert
+                  setLastAction(null)
+                  await run(fn, 'No se pudo revertir la acción.')
+                }}
+              >
+                Deshacer
+              </button>
+              <button type="button" className="waste-text-button" onClick={() => setLastAction(null)}>Cerrar</button>
+            </div>
+          </div>
+        )}
         
         {/* EMPTY STATE PARA EL HISTORIAL */}
         {items.length === 0 ? (
@@ -240,8 +273,8 @@ export default function WasteAnalytics() {
                     <button type="button" className="waste-text-button" onClick={() => {
                       setReuseOptionsId(reuseOptionsId === item.id ? null : item.id)
                     }}>Registrar aprovechamiento</button>
-                    <button type="button" className="waste-text-button waste-undo-button" onClick={() => undoLoss(item)}>
-                      ↶ Devolver al inventario
+                    <button type="button" className="btn small" onClick={() => undoLoss(item)}>
+                      ↶ Deshacer
                     </button>
                   </div>
                 </div>
@@ -272,7 +305,10 @@ export default function WasteAnalytics() {
                   {item.receivedDate && <small>Recepción: {item.receivedDate}</small>}
                   <small><span className="reuse-tag">{item.reuseLabel || 'Reutilizado'}</span></small>
                 </div>
-                <button className="btn small" onClick={() => backToLoss(item)}>Pasar a pérdida</button>
+                <div className="waste-actions">
+                  <button type="button" className="btn small" onClick={() => undoReuse(item)}>↶ Deshacer</button>
+                  <button type="button" className="waste-text-button" onClick={() => backToLoss(item)}>Pasar a pérdida</button>
+                </div>
               </li>
             ))}
           </ul>

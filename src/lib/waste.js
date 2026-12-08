@@ -128,3 +128,22 @@ export function getMonthlyReuseSavings(items, now = new Date()) {
 export function formatWasteCurrency(amount) {
   return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 2 }).format(amount)
 }
+
+  // keepActive evita que autoWasteExpired vuelva a marcar el lote como pérdida
+  export function buildUndoWastePatch() {
+    return {
+      wastedAt: null,
+      reusedAt: null,
+      reuseLabel: '',
+      keepActive: true,
+    }
+  }
+
+  export function buildUndoReusePatch() {
+    return {
+      reusedAt: null,
+      reuseLabel: '',
+      wastedAt: null,
+      keepActive: true,
+    }
+  }
