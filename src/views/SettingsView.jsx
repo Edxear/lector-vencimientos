@@ -246,8 +246,6 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
       setExcelStatus(error.message || 'No se pudo generar el PDF.')
     } finally {
       setExcelBusy(false)
-    } finally {
-      setExcelBusy(false)
     }
   }
 

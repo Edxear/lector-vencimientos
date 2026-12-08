@@ -191,7 +191,7 @@ const FORMATS = [
   },
 ]
 
-const LABEL = { 'numeric3': 'DD/MM/AA', 'spaced3': 'DD MM AA', 'day-month-name-year': 'DD MES AA', 'month-name-day-year': 'MES DD AAAA', 'month-name-year': 'MES AA', 'month-year': 'MM/AA', 'compact': 'DDMMAA' }
+const LABEL = { 'numeric3': 'DD/MM/AA', 'spaced3': 'DD MM AA', 'day-month-name-year': 'DD MES AA', 'day-month-name-year-compact': 'DDMESAA', 'month-name-day-year': 'MES DD AAAA', 'month-name-year': 'MES AA', 'month-year': 'MM/AA', 'compact': 'DDMMAA' }
 const ORDER_TEXT = { DMY: 'DD/MM/AA', MDY: 'MM/DD/AA', YMD: 'AA/MM/DD', MY: 'MM/AA', YM: 'AA/MM' }
 
 export function formatLabel(c) {
@@ -234,9 +234,46 @@ function plausibility(date, now) {
 
 const endOfMonth = (y, m) => new Date(y, m, 0).getDate()
 
+// Detecta automáticamente el orden de fecha predominante (DMY, MDY o YMD) a partir de pistas inequívocas
+export function detectDateOrder(texts, { fallback = 'DMY' } = {}) {
+  const list = Array.isArray(texts) ? texts : [texts]
+  const votes = { DMY: 0, MDY: 0, YMD: 0 }
+
+  for (const raw of list) {
+    if (!raw) continue
+    const text = normalizeOcr(raw)
+    for (const fmt of FORMATS) {
+      for (const m of text.matchAll(fmt.re)) {
+        const reads = fmt.read(m).filter((r) => DATE_ORDERS.includes(r.order))
+        if (!reads.length) continue
+        const uniqueOrders = [...new Set(reads.map((r) => r.order))]
+        // Si solo un orden produce una fecha válida (ej. 25/12/2026 -> solo DMY, o 12/25/2026 -> solo MDY), suma voto fuerte
+        if (uniqueOrders.length === 1) {
+          votes[uniqueOrders[0]] += 3
+        } else {
+          for (const ord of uniqueOrders) votes[ord] += 1
+        }
+      }
+    }
+  }
+
+  const ranked = Object.entries(votes).sort((a, b) => b[1] - a[1])
+  if (ranked[0][1] === 0) return DATE_ORDERS.includes(fallback) ? fallback : 'DMY'
+  // Si hay empate entre los dos primeros, respetamos el fallback del usuario si participa en el empate
+  if (ranked[0][1] === ranked[1][1] && DATE_ORDERS.includes(fallback) && votes[fallback] === ranked[0][1]) {
+    return fallback
+  }
+  return ranked[0][0]
+}
+
 // Devuelve candidatos ordenados por confianza: [{ iso, precision, score, format, order, label, ambiguous }]
-export function parseExpiryCandidates(rawText, { order = 'DMY', now = new Date() } = {}) {
+export function parseExpiryCandidates(rawText, { order = 'DMY', autoDetect = true, now = new Date() } = {}) {
   const text = normalizeOcr(rawText)
+  const effectiveOrder = order === 'AUTO'
+    ? detectDateOrder([rawText], { fallback: 'DMY' })
+    : autoDetect
+      ? detectDateOrder([rawText], { fallback: order })
+      : order
   const found = []
   const taken = []
   let groupId = 0
@@ -256,7 +293,7 @@ export function parseExpiryCandidates(rawText, { order = 'DMY', now = new Date()
         const precision = r.precision || 'day'
         const d = precision === 'month' ? endOfMonth(r.y, r.m) : r.d
         const date = new Date(r.y, r.m - 1, d)
-        let score = fmt.base + priorFor(r.order, order) + plausibility(date, now) - (r.penalty || 0)
+        let score = fmt.base + priorFor(r.order, effectiveOrder) + plausibility(date, now) - (r.penalty || 0)
         if (unique) score += 8
         if (ctx === 'exp') score += 30
         if (ctx === 'mfg') score -= 30
@@ -289,10 +326,15 @@ export function parseExpiryCandidates(rawText, { order = 'DMY', now = new Date()
 }
 
 // Combina el texto de varias lecturas del OCR: una fecha repetida en varias lecturas gana confianza
-export function mergeCandidates(texts, opts) {
+export function mergeCandidates(texts, opts = {}) {
+  const fallbackOrder = opts.order && opts.order !== 'AUTO' ? opts.order : 'DMY'
+  const detectedOrder = opts.autoDetect === false
+    ? fallbackOrder
+    : detectDateOrder(texts, { fallback: fallbackOrder })
+  const effectiveOpts = { ...opts, order: detectedOrder, autoDetect: false }
   const all = new Map()
   for (const t of texts) {
-    for (const c of parseExpiryCandidates(t, opts)) {
+    for (const c of parseExpiryCandidates(t, effectiveOpts)) {
       const cur = all.get(c.iso)
       if (!cur) all.set(c.iso, { ...c, votes: 1 })
       else {
