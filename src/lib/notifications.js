@@ -4,6 +4,70 @@ import { APP_CONTEXTS, getAppUseCase, getGeofenceForUseCase } from './settings'
 import { hasActiveStock } from './stock.js'
 import { playAlarm } from './alarm.js'
 
+const MILESTONES_KEY = 'lv-notify-milestones'
+const NOTIFIED_MILESTONES_KEY = 'lv-notified-milestones'
+const DEFAULT_NOTIFY_MILESTONES = [15, 7, 3, 1, 0]
+
+export const ALL_NOTIFY_MILESTONES = [
+  { days: 30, label: '30 días antes' },
+  { days: 15, label: '15 días antes' },
+  { days: 7, label: '7 días antes' },
+  { days: 3, label: '3 días antes' },
+  { days: 1, label: '1 día antes (mañana)' },
+  { days: 0, label: 'El mismo día (hoy)' },
+]
+
+function normalizeMilestones(daysList) {
+  const allowed = new Set(ALL_NOTIFY_MILESTONES.map((entry) => entry.days))
+  return [...new Set(daysList.filter((day) => Number.isInteger(day) && allowed.has(day)))].sort((a, b) => b - a)
+}
+
+export function getNotifyMilestones() {
+  const raw = localStorage.getItem(MILESTONES_KEY)
+  if (raw === null) return [...DEFAULT_NOTIFY_MILESTONES]
+  const parsed = JSON.parse(raw)
+  if (!Array.isArray(parsed)) throw new Error('La configuración de recordatorios escalonados es inválida.')
+  const clean = normalizeMilestones(parsed)
+  if (!clean.length || clean.length !== new Set(parsed).size) {
+    throw new Error('La configuración de recordatorios escalonados es inválida.')
+  }
+  return clean
+}
+
+export function setNotifyMilestones(daysList) {
+  if (!Array.isArray(daysList)) throw new Error('Los días de aviso deben ser una lista.')
+  const clean = normalizeMilestones(daysList)
+  if (!clean.length || clean.length !== new Set(daysList).size) {
+    throw new Error('Seleccioná al menos un día de aviso válido.')
+  }
+  localStorage.setItem(MILESTONES_KEY, JSON.stringify(clean))
+}
+
+function readSentMilestones() {
+  const raw = localStorage.getItem(NOTIFIED_MILESTONES_KEY)
+  if (raw === null) return {}
+  const parsed = JSON.parse(raw)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('El historial de recordatorios escalonados es inválido.')
+  }
+  return parsed
+}
+
+function writeSentMilestones(map) {
+  localStorage.setItem(NOTIFIED_MILESTONES_KEY, JSON.stringify(map))
+}
+
+export function clearSentMilestonesForItem(itemId) {
+  const map = readSentMilestones()
+  delete map[itemId]
+  writeSentMilestones(map)
+}
+
+export function clearNotifyMilestones() {
+  localStorage.removeItem(MILESTONES_KEY)
+  localStorage.removeItem(NOTIFIED_MILESTONES_KEY)
+}
+
 function haversineKm(a, b) {
   const earthR = 6371
   const toRad = (v) => (v * Math.PI) / 180
@@ -53,28 +117,51 @@ function buildBody(name, left, itemLocation, proximity) {
   return `${name}${locationText} ${phrase}.`
 }
 
-export async function checkExpiringNow() {
+let pendingCheck
+
+export function checkExpiringNow() {
+  if (pendingCheck) return pendingCheck
+  const check = () => checkExpiringMilestones()
+  pendingCheck = (navigator.locks
+    ? navigator.locks.request('lv-expiry-notifications', check)
+    : check()).finally(() => { pendingCheck = null })
+  return pendingCheck
+}
+
+async function checkExpiringMilestones() {
   if (!('Notification' in window) || Notification.permission !== 'granted') return
   const reg = await navigator.serviceWorker?.ready
   if (!reg) return
   const items = await db.items.toArray()
   const locationContext = await getLocationContext()
+  const milestones = getNotifyMilestones()
+  const sentMap = readSentMilestones()
   let shown = false
   for (const it of items) {
-    if (it.notifiedAt || !hasActiveStock(it)) continue
+    if (!hasActiveStock(it)) continue
     const left = daysUntil(it.expiryDate)
-    if (left <= (it.notifyDays ?? 15)) {
+    const maxLead = it.notifyDays ?? 15
+    const previous = sentMap[it.id]
+    const alreadySent = previous?.expiryDate === it.expiryDate && previous?.notifyDays === maxLead && Array.isArray(previous.sent)
+      ? previous.sent
+      : []
+    const due = milestones.filter((day) => day <= maxLead && left <= day)
+    if (!due.length) continue
+    const milestone = Math.min(...due)
+    if (!alreadySent.some((day) => day <= milestone)) {
       const p = await db.products.get(it.ean)
       const body = buildBody(p?.name || it.ean, left, it.location, locationContext)
       await reg.showNotification(locationContext.allowed ? `Aviso contextual · ${locationContext.useCase}` : 'Próximo a vencer', {
         body,
         icon: '/icons/icon-192.png',
         badge: '/icons/icon-192.png',
-        tag: `item-${it.id}`,
+        tag: `item-${it.id}-d${milestone}`,
       })
-      await markNotified(it.id)
+      sentMap[it.id] = { expiryDate: it.expiryDate, notifyDays: maxLead, sent: [...new Set([...alreadySent, ...due])] }
+      writeSentMilestones(sentMap)
       shown = true
     }
+    if (!it.notifiedAt) await markNotified(it.id)
   }
   if (shown && document.visibilityState === 'visible') await playAlarm()
 }

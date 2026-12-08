@@ -5,6 +5,7 @@ import { db, exportAll, flush, clearLocal, pendingChanges, importInventory } fro
 import { inventoryRows, parseInventoryRows } from '../lib/excel'
 import { summarizeAddMetrics, shouldShowTechnicalMetrics } from '../lib/addMetrics'
 import { ALARM_SOUNDS, getAlarmSound, setAlarmSound, playAlarm } from '../lib/alarm'
+import { ALL_NOTIFY_MILESTONES, getNotifyMilestones, setNotifyMilestones } from '../lib/notifications'
 import { getPushState, enablePush, disablePush } from '../lib/push'
 import { appVersion, buildDate } from '../lib/buildInfo'
 import ChangeEmail from './ChangeEmail'
@@ -36,6 +37,7 @@ const STATE_TEXT = {
 export default function SettingsView({ email, userId, onLogout, lastSync, pending, online, syncError, onSync, onPushChanged }) {
   const [state, setState] = useState('off')
   const [days, setDays] = useState(getDefaultNotifyDays())
+  const [milestones, setMilestonesState] = useState([])
   const [order, setOrder] = useState(getDateOrder())
   const useCase = getAppUseCase()
   const [geoState, setGeoState] = useState('unknown')
@@ -57,6 +59,12 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
       : Notification.permission === 'denied' ? 'Bloqueado' : 'Sin solicitar'
 
   useEffect(() => {
+    try {
+      setMilestonesState(getNotifyMilestones())
+    } catch (error) {
+      console.error('No se pudieron cargar los recordatorios escalonados:', error)
+      setErr('No se pudieron cargar los recordatorios escalonados. Seleccioná los días para volver a configurarlos.')
+    }
     getPushState().then(setState).catch((error) => {
       console.error('No se pudo consultar el estado de avisos:', error)
       setErr('No se pudo consultar el estado de avisos. Recargá la página e intentá nuevamente.')
@@ -105,6 +113,21 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
     } catch (error) {
       console.error('No se pudo registrar la suscripción de avisos:', error)
       setErr('No se pudieron registrar los avisos. Revisá los permisos y la conexión, e intentá nuevamente.')
+    }
+  }
+
+  function toggleMilestone(dayValue) {
+    const next = milestones.includes(dayValue)
+      ? milestones.filter((day) => day !== dayValue)
+      : [...milestones, dayValue]
+    if (!next.length) return
+    try {
+      setNotifyMilestones(next)
+      setMilestonesState([...next].sort((a, b) => b - a))
+      setErr('')
+    } catch (error) {
+      console.error('No se pudieron guardar los recordatorios escalonados:', error)
+      setErr('No se pudieron guardar los recordatorios escalonados en este dispositivo.')
     }
   }
 
@@ -283,7 +306,27 @@ export default function SettingsView({ email, userId, onLogout, lastSync, pendin
             {NOTIFY_OPTIONS.map((d) => <option key={d} value={d}>{d} días antes</option>)}
           </select>
         </label>
-        <p className="hint">El aviso se envía una vez al día, por la mañana, para los productos que entraron en su plazo. Cada producto puede tener su propia anticipación.</p>
+        <div className="label">Recordatorios escalonados (dentro del plazo del producto)</div>
+        <div className="chips" role="group" aria-label="Días de aviso escalonados">
+          {ALL_NOTIFY_MILESTONES.map((milestone) => {
+            const active = milestones.includes(milestone.days)
+            return (
+              <button
+                type="button"
+                key={milestone.days}
+                aria-pressed={active}
+                className={`chip ${active ? 'on' : ''}`}
+                onClick={() => toggleMilestone(milestone.days)}
+              >
+                {active ? '✓ ' : ''}{milestone.label}
+              </button>
+            )
+          })}
+        </div>
+        <p className="hint">
+          Los recordatorios escalonados se comprueban con la app abierta y se configuran por dispositivo.
+          Solo se aplican dentro de la anticipación de cada producto. El aviso push de la nube se envía una vez.
+        </p>
         <label>
           Sonido de alarma en este dispositivo
           <select value={alarmSound} onChange={(event) => {

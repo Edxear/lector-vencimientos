@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { clearLocal } from '../lib/db'
 import { clearLocalSettings } from '../lib/settings'
 import { clearAlarmSound } from '../lib/alarm'
+import { clearNotifyMilestones } from '../lib/notifications'
 import { sessionLockKey } from '../lib/sessionLock'
 
 export default function DeleteAccount({ email, onDeleted }) {
@@ -34,6 +35,7 @@ export default function DeleteAccount({ email, onDeleted }) {
       await clearLocal()
       clearLocalSettings()
       clearAlarmSound()
+      clearNotifyMilestones()
       localStorage.removeItem(sessionLockKey(data.session.user.id))
       const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
       if (signOutError) throw signOutError
