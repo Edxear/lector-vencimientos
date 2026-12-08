@@ -104,6 +104,7 @@ export default function InventoryList({ onNavigate }) {
 
   async function handleQuickWaste(e, item) {
     e.stopPropagation()
+    if (!window.confirm('¿Registrar este lote como pérdida? Se conservará en la analítica de pérdidas y podrás deshacerlo desde Pérdidas.')) return
     setActionError('')
     try {
       await updateItem(item.id, buildWastePatch())
