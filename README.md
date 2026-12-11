@@ -2,6 +2,8 @@
 
 Lector Vencimientos es una PWA Android-first enfocada en el control de stock, inventario y fechas de vencimiento para comercios. La app combina escaneo del producto, lectura OCR de la fecha, almacenamiento persistente por usuario y alertas para reducir pérdidas.
 
+La aplicación Android nativa está en desarrollo en [`android/`](android/README.md). Todavía no reemplaza a la PWA ni permite gestionar el inventario.
+
 La idea central no es solo registrar productos: es transformar un problema cotidiano (olvidar la fecha real de vencimiento o no saber qué tiene que consumir antes) en un flujo rápido, práctico y confiable desde el móvil.
 
 ## Qué resuelve la app
@@ -160,7 +162,7 @@ En Ajustes se muestran la versión y la fecha y hora del build. Esta informació
 
 El estado y permiso de avisos y la opción para reintentar el registro push están disponibles en Ajustes. Una suscripción activa no garantiza la entrega: también dependen de la conexión, el navegador, el servicio push y la configuración del servidor. La última sincronización indicada corresponde al inventario, no confirma la sincronización de preferencias ni la entrega de avisos.
 
-El cron informa `failedSends` y responde con estado 503 cuando falla algún envío push temporal; los avisos entregados se marcan igualmente y las suscripciones vencidas se eliminan. Revisá los registros del servidor ante estos fallos: la respuesta del cron no se muestra en la app y no garantiza un reintento automático.
+El cron informa `failedSends` y responde con estado 503 cuando falla algún envío push temporal. Solo marca un lote como notificado si ningún dispositivo de ese lote falló temporalmente; las suscripciones vencidas se eliminan. En una ejecución posterior, el reintento puede repetir el aviso en dispositivos que ya lo recibieron. Revisá los registros del servidor ante estos fallos: la respuesta del cron no se muestra en la app y no garantiza un reintento automático.
 
 Las preferencias de ubicación del modo anterior no se convierten automáticamente en una ubicación comercial: configurá el punto del local en Ajustes. Al sincronizar preferencias, la referencia anterior en la nube se reemplaza por la comercial o se elimina si no configuraste una. Los productos y lotes existentes no se borran ni cambian de área.
 
@@ -169,6 +171,8 @@ En Ajustes, la medición local del alta muestra intentos, tiempo medio de los co
 Para habilitar la eliminación de cuentas en Vercel, configurar `SUPABASE_SERVICE_ROLE_KEY` como variable de entorno del servidor. No usar el prefijo `VITE_` ni exponer esta clave al cliente: el endpoint de eliminación valida la sesión del usuario antes de borrar su cuenta y los datos relacionados.
 
 Para instalaciones existentes, aplicar en Supabase > SQL Editor las migraciones `migration_v*.sql` pendientes en orden **antes de desplegar** esta versión. `migration_v6.sql` agrega los datos de apertura por lote; `migration_v7.sql` asegura el borrado en cascada de datos de usuario al eliminar la cuenta; `migration_v8.sql` establece los valores comerciales para nuevas preferencias sin modificar las existentes. Para instalaciones nuevas, ejecutar `schema.sql` y después todas las migraciones en orden; `schema.sql` no las sustituye. Los productos anteriores no tienen costo asignado y no se incluirán en los importes hasta que se complete ese dato.
+
+Para los avisos push, configurar en Vercel `VITE_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` y `CRON_SECRET`. La clave privada y el secreto son exclusivos del servidor y no deben llevar el prefijo `VITE_`. Aplicar `migration_v11.sql` y configurar en `public.private_config` la fila `cron_secret` con el mismo valor no vacío de `CRON_SECRET` mediante el SQL Editor de Supabase. No guardar el valor real en archivos del repositorio. La migración rechaza llamadas a las funciones del cron con secretos ausentes o vacíos, incluso cuando falta esa fila.
 
 
 ## Resultado final

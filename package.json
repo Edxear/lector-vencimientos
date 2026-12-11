@@ -23,6 +23,7 @@
     "write-excel-file": "^4.1.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@vitejs/plugin-react": "^6.2.1",
     "fake-indexeddb": "^6.2.4",
     "vite": "^8.3.5",

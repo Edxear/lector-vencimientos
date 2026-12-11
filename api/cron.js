@@ -28,6 +28,7 @@ export default async function handler(req, res) {
     )
     const rows = (await rpc('cron_due', { secret })) || []
     const delivered = new Set()
+    const failedItems = new Set()
     const dead = new Set()
     let failed = 0
 
@@ -43,6 +44,7 @@ export default async function handler(req, res) {
           if (e.statusCode === 404 || e.statusCode === 410) dead.add(r.endpoint)
           else {
             failed++
+            failedItems.add(r.item_id)
             console.error('Falló el envío de una notificación push:', { status: e.statusCode, code: e.code })
           }
         }
@@ -50,7 +52,8 @@ export default async function handler(req, res) {
     )
 
     await Promise.all([...dead].map((endpoint) => rpc('cron_drop_sub', { secret, endpoint })))
-    if (delivered.size) await rpc('cron_mark', { secret, ids: [...delivered] })
+    const completed = [...delivered].filter((id) => !failedItems.has(id))
+    if (completed.length) await rpc('cron_mark', { secret, ids: completed })
 
     res.status(failed ? 503 : 200).json({
       due: new Set(rows.map((r) => r.item_id)).size,

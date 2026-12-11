@@ -1,0 +1,10 @@
+# Reservado para una futura integración con Supabase; la versión actual no usa estos valores.
+# Cuando se implemente, copia este archivo como local.properties (NO versionado).
+# sdk.dir lo agrega Android Studio automaticamente al abrir el proyecto.
+#
+# Clave publica anonima de Supabase (anon key). Es la misma que usa la PWA
+# en VITE_SUPABASE_ANON_KEY (ver ../.env.example). NO es secreta por diseno
+# de Supabase (protegida por Row Level Security), pero igual no se versiona
+# para poder rotarla sin tocar codigo.
+SUPABASE_URL=https://TU-PROYECTO.supabase.co
+SUPABASE_ANON_KEY=tu-anon-key

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Lector de Vencimientos</string>
+    <string name="development_title">Versión nativa en desarrollo</string>
+    <string name="development_message">La aplicación Android todavía no permite consultar ni modificar el inventario. Seguí usando la versión web mientras se completa la migración.</string>
+</resources>

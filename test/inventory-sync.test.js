@@ -16,6 +16,7 @@ globalThis.window = new EventTarget()
 
 const remote = { products: [], items: [] }
 let failure = false
+let pageFailure = false
 globalThis.__inventoryTestSupabase = {
   auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
   from(table) {
@@ -30,7 +31,18 @@ globalThis.__inventoryTestSupabase = {
         else rows[index] = stored
         return { error: null }
       },
-      select: async () => ({ data: remote[table], error: null }),
+      select() {
+        let key, cursor
+        return {
+          order(column) { key = column; return this },
+          gt(column, value) { assert.equal(column, key); cursor = value; return this },
+          async limit(count) {
+            if (pageFailure && table === 'products' && cursor != null) return { error: new Error('page failed') }
+            const rows = remote[table].slice().sort((a, b) => a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0)
+            return { data: rows.filter((row) => cursor == null || row[key] > cursor).slice(0, Math.min(count, 37)), error: null }
+          },
+        }
+      },
     }
   },
 }
@@ -170,5 +182,35 @@ test('recepción y archivo sobreviven offline, sincronización y descarga sin bo
   }), /No se encontró el producto/)
   assert.equal(await db.products.get('transaccion'), undefined)
   assert.equal(await db.outbox.count(), pendingBefore)
+  await db.delete()
+})
+
+test('descarga todas las páginas y conserva los datos locales si una página falla', async () => {
+  const { db, pull } = store
+  await db.open()
+  remote.products = Array.from({ length: 1010 }, (_, index) => ({
+    ean: String(index).padStart(4, '0'), name: `Producto ${index}`,
+  }))
+  remote.items = Array.from({ length: 1010 }, (_, index) => ({
+    id: String(index).padStart(4, '0'), ean: String(index).padStart(4, '0'),
+    expiry_date: '2035-01-01', quantity: 1, created_at: '2026-01-01T00:00:00Z',
+  }))
+  navigator.onLine = true
+  assert.equal(await pull(), true)
+  assert.equal(await db.products.count(), 1010)
+  assert.equal(await db.items.count(), 1010)
+  await db.products.put({ ean: 'local', name: 'Conservar' })
+  pageFailure = true
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    await assert.rejects(pull(), /No se pudieron actualizar/)
+  } finally {
+    console.error = originalError
+    pageFailure = false
+  }
+  assert.equal((await db.products.get('local')).name, 'Conservar')
+  assert.equal(await db.items.count(), 1010)
+  navigator.onLine = false
   await db.delete()
 })

@@ -258,25 +258,45 @@ export function flush() {
 
 export const pendingChanges = () => db.outbox.count()
 
+async function fetchAll(table, key) {
+  const rows = []
+  let cursor = null
+  for (;;) {
+    let query = supabase.from(table).select('*').order(key, { ascending: true })
+    if (cursor !== null) query = query.gt(key, cursor)
+    const { data, error } = await query.limit(500)
+    if (error) throw error
+    if (!Array.isArray(data)) throw new Error(`Respuesta inválida para ${table}.`)
+    if (!data.length) return rows
+    const next = data[data.length - 1][key]
+    if (next == null || next === cursor) throw new Error(`Paginación inválida para ${table}.`)
+    rows.push(...data)
+    cursor = next
+  }
+}
+
 // Baja el estado de la nube. Solo reemplaza lo local si no hay cambios pendientes.
 export async function pull() {
   if (!navigator.onLine) return false
   if (!(await flush())) return false
   if ((await db.outbox.count()) > 0) return false
-  const [p, i] = await Promise.all([
-    supabase.from('products').select('*'),
-    supabase.from('items').select('*'),
-  ])
-  if (p.error || i.error) {
-    console.error('Error al actualizar los datos desde la nube:', p.error || i.error)
+  let remote
+  try {
+    remote = await Promise.all([
+      fetchAll('products', 'ean'),
+      fetchAll('items', 'id'),
+    ])
+  } catch (error) {
+    console.error('Error al actualizar los datos desde la nube:', error)
     throw new Error('No se pudieron actualizar los datos desde la nube.')
   }
+  const [products, items] = remote
   return db.transaction('rw', db.products, db.items, db.outbox, async () => {
     if ((await db.outbox.count()) > 0) return false
     await db.products.clear()
     await db.items.clear()
-    await db.products.bulkPut(p.data.map(fromRemoteProduct))
-    await db.items.bulkPut(i.data.map(fromRemoteItem))
+    await db.products.bulkPut(products.map(fromRemoteProduct))
+    await db.items.bulkPut(items.map(fromRemoteItem))
     return true
   })
 }
